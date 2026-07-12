@@ -1,4 +1,6 @@
-import { getUnderwoodRankings, getLatestSeason, type UnderwoodRow } from "@/lib/queries";
+import { Suspense } from "react";
+import { connection } from "next/server";
+import { getUnderwoodRankings, type UnderwoodRow } from "@/lib/queries";
 import RankingTable from "@/components/RankingTable";
 import PageHeader from "@/components/PageHeader";
 
@@ -15,17 +17,36 @@ const columns = [
     render: (v: UnderwoodRow[keyof UnderwoodRow]) => n(v).toFixed(2) },
 ];
 
-export default async function UnderwoodPage() {
-  const season = await getLatestSeason();
-  const rows = season ? await getUnderwoodRankings(season) : [];
+const header = {
+  title: "Underwood Rankings",
+  description:
+    "Weighted least-squares power ratings based on margin of victory, adjusted for home field advantage and recency. Adjusted rating is scaled to [−30, +30] across FBS teams.",
+};
+
+export default function UnderwoodPage() {
+  return (
+    <Suspense
+      fallback={
+        <>
+          <PageHeader {...header} season={null} />
+          <p className="text-zinc-500 text-sm py-8 text-center">Loading rankings…</p>
+        </>
+      }
+    >
+      <UnderwoodRankings />
+    </Suspense>
+  );
+}
+
+async function UnderwoodRankings() {
+  // Defer to request time so `next build` doesn't need a database; the cached
+  // query fills on the first request and is served for the next hour.
+  await connection();
+  const { season, rows } = await getUnderwoodRankings();
 
   return (
     <>
-      <PageHeader
-        title="Underwood Rankings"
-        description="Weighted least-squares power ratings based on margin of victory, adjusted for home field advantage and recency. Adjusted rating is scaled to [−30, +30] across FBS teams."
-        season={season}
-      />
+      <PageHeader {...header} season={season} />
       <RankingTable rows={rows} columns={columns} />
     </>
   );

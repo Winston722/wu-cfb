@@ -1,4 +1,6 @@
-import { getCombinedRankings, getLatestSeason, type CombinedRow } from "@/lib/queries";
+import { Suspense } from "react";
+import { connection } from "next/server";
+import { getCombinedRankings, type CombinedRow } from "@/lib/queries";
 import RankingTable from "@/components/RankingTable";
 import PageHeader from "@/components/PageHeader";
 
@@ -33,17 +35,36 @@ const columns = [
     render: (v: CombinedRow[keyof CombinedRow]) => n(v).toFixed(2) },
 ];
 
-export default async function CombinedPage() {
-  const season = await getLatestSeason();
-  const rows = season ? await getCombinedRankings(season) : [];
+const header = {
+  title: "WU Rankings",
+  description:
+    "Ensemble of power ratings (Underwood) and résumé rankings (Worster), averaged into a single WU rating. Disagreement shows how much the models diverge, scaled by rank.",
+};
+
+export default function CombinedPage() {
+  return (
+    <Suspense
+      fallback={
+        <>
+          <PageHeader {...header} season={null} />
+          <p className="text-zinc-500 text-sm py-8 text-center">Loading rankings…</p>
+        </>
+      }
+    >
+      <CombinedRankings />
+    </Suspense>
+  );
+}
+
+async function CombinedRankings() {
+  // Defer to request time so `next build` doesn't need a database; the cached
+  // query fills on the first request and is served for the next hour.
+  await connection();
+  const { season, rows } = await getCombinedRankings();
 
   return (
     <>
-      <PageHeader
-        title="WU Rankings"
-        description="Ensemble of power ratings (Underwood) and résumé rankings (Worster), averaged into a single WU rating. Disagreement shows how much the models diverge, scaled by rank."
-        season={season}
-      />
+      <PageHeader {...header} season={season} />
       <RankingTable rows={rows} columns={columns} />
     </>
   );
