@@ -1,10 +1,10 @@
+import type { Metadata } from "next";
 import { Suspense } from "react";
-import { connection } from "next/server";
-import { getUpcomingGames, type UpcomingRow } from "@/lib/queries";
-import RankingTable from "@/components/RankingTable";
+import { getUpcomingGames, parseSeason, type UpcomingRow } from "@/lib/queries";
+import RankingTable, { type Column } from "@/components/RankingTable";
 import PageHeader from "@/components/PageHeader";
 
-const n = (v: unknown) => (v === null || v === undefined ? null : Number(v));
+export const metadata: Metadata = { title: "Upcoming Games" };
 
 // Fixed timezone so the rendered kickoff time doesn't depend on server locale.
 const kickoffFmt = new Intl.DateTimeFormat("en-US", {
@@ -15,15 +15,14 @@ const kickoffFmt = new Intl.DateTimeFormat("en-US", {
   minute: "2-digit",
 });
 
-function kickoff(value: unknown) {
+function kickoff(value: string | null) {
   if (!value) return <span className="text-zinc-600">—</span>;
-  const date = new Date(value as string);
+  const date = new Date(value);
   if (Number.isNaN(date.getTime())) return <span className="text-zinc-600">—</span>;
   return <span className="whitespace-nowrap">{kickoffFmt.format(date)}</span>;
 }
 
-function indexBar(value: unknown, color: string) {
-  const num = n(value);
+function indexBar(num: number | null, color: string) {
   if (num === null) return <span className="text-zinc-600">—</span>;
   return (
     <div className="flex items-center gap-2 justify-end">
@@ -38,18 +37,18 @@ function indexBar(value: unknown, color: string) {
   );
 }
 
-const columns = [
-  { key: "week"         as keyof UpcomingRow, label: "Wk",           align: "right" as const },
-  { key: "home_team"    as keyof UpcomingRow, label: "Home",         align: "left"  as const },
-  { key: "away_team"    as keyof UpcomingRow, label: "Away",         align: "left"  as const },
-  { key: "start_date"   as keyof UpcomingRow, label: "Kickoff (ET)", align: "left"  as const,
-    render: (v: UpcomingRow[keyof UpcomingRow]) => kickoff(v) },
-  { key: "talent"       as keyof UpcomingRow, label: "Talent",       align: "right" as const,
-    render: (v: UpcomingRow[keyof UpcomingRow]) => indexBar(v, "bg-amber-400") },
-  { key: "competitive"  as keyof UpcomingRow, label: "Competitive",  align: "right" as const,
-    render: (v: UpcomingRow[keyof UpcomingRow]) => indexBar(v, "bg-sky-400") },
-  { key: "neutral_site" as keyof UpcomingRow, label: "Neutral",      align: "right" as const,
-    render: (v: UpcomingRow[keyof UpcomingRow]) => v ? "Yes" : "No" },
+const columns: Column<UpcomingRow>[] = [
+  { key: "week",         label: "Wk",           align: "right" },
+  { key: "home_team",    label: "Home",         align: "left"  },
+  { key: "away_team",    label: "Away",         align: "left"  },
+  { key: "start_date",   label: "Kickoff (ET)", align: "left",
+    render: (v) => kickoff(v as string | null) },
+  { key: "talent",       label: "Talent",       align: "right",
+    render: (v) => indexBar(v as number | null, "bg-amber-400") },
+  { key: "competitive",  label: "Competitive",  align: "right",
+    render: (v) => indexBar(v as number | null, "bg-sky-400") },
+  { key: "neutral_site", label: "Neutral",      align: "right",
+    render: (v) => (v ? "Yes" : "No") },
 ];
 
 const header = {
@@ -58,7 +57,9 @@ const header = {
     "Unplayed games involving at least one FBS team, sorted by week then talent. Talent and Competitive indices are 0–1 scales derived from WU ratings.",
 };
 
-export default function UpcomingPage() {
+type SearchParams = Promise<{ season?: string }>;
+
+export default function UpcomingPage({ searchParams }: { searchParams: SearchParams }) {
   return (
     <Suspense
       fallback={
@@ -68,28 +69,32 @@ export default function UpcomingPage() {
         </>
       }
     >
-      <UpcomingGames />
+      <UpcomingGames searchParams={searchParams} />
     </Suspense>
   );
 }
 
-async function UpcomingGames() {
-  // Defer to request time so `next build` doesn't need a database; the cached
-  // query fills on the first request and is served for the next hour.
-  await connection();
-  const { season, rows } = await getUpcomingGames();
+async function UpcomingGames({ searchParams }: { searchParams: SearchParams }) {
+  // Awaiting searchParams defers this subtree to request time, so `next build`
+  // doesn't need a database; the cached query fills on the first request and
+  // is served for the next hour.
+  const requested = parseSeason((await searchParams).season);
+  const { season, seasons, rows } = await getUpcomingGames(requested);
 
   return (
     <>
-      <PageHeader {...header} season={season} />
-      {rows.length === 0 ? (
-        <div className="text-center py-24 text-zinc-500">
-          <p className="text-lg font-medium">No upcoming games</p>
-          <p className="text-sm mt-1">Check back during the season.</p>
-        </div>
-      ) : (
-        <RankingTable rows={rows} columns={columns} />
-      )}
+      <PageHeader {...header} season={season} seasons={seasons} />
+      <RankingTable
+        rows={rows}
+        columns={columns}
+        rowKey={(r) => r.game_id}
+        empty={
+          <div className="text-center py-24 text-zinc-500">
+            <p className="text-lg font-medium">No upcoming games</p>
+            <p className="text-sm mt-1">Check back during the season.</p>
+          </div>
+        }
+      />
     </>
   );
 }

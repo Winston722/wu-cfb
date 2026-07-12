@@ -1,18 +1,17 @@
+import type { Metadata } from "next";
 import { Suspense } from "react";
-import { connection } from "next/server";
-import { getWorsterRankings, type WorsterRow } from "@/lib/queries";
-import RankingTable from "@/components/RankingTable";
+import { getWorsterRankings, parseSeason, type WorsterRow } from "@/lib/queries";
+import RankingTable, { type Column } from "@/components/RankingTable";
 import PageHeader from "@/components/PageHeader";
 
-const n = (v: unknown) => Number(v);
+export const metadata: Metadata = { title: "Worster Rankings" };
 
-const columns = [
-  { key: "rank"            as keyof WorsterRow, label: "#",           align: "right" as const },
-  { key: "team"            as keyof WorsterRow, label: "Team",        align: "left"  as const },
-  { key: "adjusted_rating" as keyof WorsterRow, label: "Adj. Rating", align: "right" as const,
-    render: (v: WorsterRow[keyof WorsterRow]) => n(v).toFixed(2) },
-  { key: "wins"            as keyof WorsterRow, label: "W",           align: "right" as const },
-  { key: "losses"          as keyof WorsterRow, label: "L",           align: "right" as const },
+const columns: Column<WorsterRow>[] = [
+  { key: "rank",            label: "#",           align: "right" },
+  { key: "team",            label: "Team",        align: "left"  },
+  { key: "adjusted_rating", label: "Adj. Rating", align: "right", render: (v) => (v as number).toFixed(2) },
+  { key: "wins",            label: "W",           align: "right" },
+  { key: "losses",          label: "L",           align: "right" },
 ];
 
 const header = {
@@ -21,7 +20,9 @@ const header = {
     "Pure win/loss résumé rankings. Teams are sorted by wins, then by the quality of opponents beaten and lost to at increasing depth. Adjusted rating applies a depth-decay gap to produce a continuous scale.",
 };
 
-export default function WorsterPage() {
+type SearchParams = Promise<{ season?: string }>;
+
+export default function WorsterPage({ searchParams }: { searchParams: SearchParams }) {
   return (
     <Suspense
       fallback={
@@ -31,21 +32,22 @@ export default function WorsterPage() {
         </>
       }
     >
-      <WorsterRankings />
+      <WorsterRankings searchParams={searchParams} />
     </Suspense>
   );
 }
 
-async function WorsterRankings() {
-  // Defer to request time so `next build` doesn't need a database; the cached
-  // query fills on the first request and is served for the next hour.
-  await connection();
-  const { season, rows } = await getWorsterRankings();
+async function WorsterRankings({ searchParams }: { searchParams: SearchParams }) {
+  // Awaiting searchParams defers this subtree to request time, so `next build`
+  // doesn't need a database; the cached query fills on the first request and
+  // is served for the next hour.
+  const requested = parseSeason((await searchParams).season);
+  const { season, seasons, rows } = await getWorsterRankings(requested);
 
   return (
     <>
-      <PageHeader {...header} season={season} />
-      <RankingTable rows={rows} columns={columns} />
+      <PageHeader {...header} season={season} seasons={seasons} />
+      <RankingTable rows={rows} columns={columns} rowKey={(r) => r.team} />
     </>
   );
 }

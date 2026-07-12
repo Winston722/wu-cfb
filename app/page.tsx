@@ -1,13 +1,14 @@
+import type { Metadata } from "next";
 import { Suspense } from "react";
-import { connection } from "next/server";
-import { getCombinedRankings, type CombinedRow } from "@/lib/queries";
-import RankingTable from "@/components/RankingTable";
+import { getCombinedRankings, parseSeason, type CombinedRow } from "@/lib/queries";
+import RankingTable, { type Column } from "@/components/RankingTable";
 import PageHeader from "@/components/PageHeader";
 
-const n = (v: unknown) => Number(v);
+// The root layout's title template only applies to child segments, so the
+// home page (same segment) spells out the full title.
+export const metadata: Metadata = { title: "WU Rankings — WU CFB" };
 
-function ratingBar(value: unknown) {
-  const num = n(value);
+function ratingBar(num: number) {
   const pct = ((num + 30) / 60) * 100;
   return (
     <div className="flex items-center gap-2 justify-end">
@@ -22,17 +23,13 @@ function ratingBar(value: unknown) {
   );
 }
 
-const columns = [
-  { key: "rank"             as keyof CombinedRow, label: "#",            align: "right" as const },
-  { key: "team"             as keyof CombinedRow, label: "Team",         align: "left"  as const },
-  { key: "wu_rating"        as keyof CombinedRow, label: "WU Rating",    align: "right" as const,
-    render: (v: CombinedRow[keyof CombinedRow]) => ratingBar(v) },
-  { key: "underwood_rating" as keyof CombinedRow, label: "Underwood",    align: "right" as const,
-    render: (v: CombinedRow[keyof CombinedRow]) => n(v).toFixed(2) },
-  { key: "worster_rating"   as keyof CombinedRow, label: "Worster",      align: "right" as const,
-    render: (v: CombinedRow[keyof CombinedRow]) => n(v).toFixed(2) },
-  { key: "disagreement"     as keyof CombinedRow, label: "Disagreement", align: "right" as const,
-    render: (v: CombinedRow[keyof CombinedRow]) => n(v).toFixed(2) },
+const columns: Column<CombinedRow>[] = [
+  { key: "rank",             label: "#",            align: "right" },
+  { key: "team",             label: "Team",         align: "left"  },
+  { key: "wu_rating",        label: "WU Rating",    align: "right", render: (v) => ratingBar(v as number) },
+  { key: "underwood_rating", label: "Underwood",    align: "right", render: (v) => (v as number).toFixed(2) },
+  { key: "worster_rating",   label: "Worster",      align: "right", render: (v) => (v as number).toFixed(2) },
+  { key: "disagreement",     label: "Disagreement", align: "right", render: (v) => (v as number).toFixed(2) },
 ];
 
 const header = {
@@ -41,7 +38,9 @@ const header = {
     "Ensemble of power ratings (Underwood) and résumé rankings (Worster), averaged into a single WU rating. Disagreement shows how much the models diverge, scaled by rank.",
 };
 
-export default function CombinedPage() {
+type SearchParams = Promise<{ season?: string }>;
+
+export default function CombinedPage({ searchParams }: { searchParams: SearchParams }) {
   return (
     <Suspense
       fallback={
@@ -51,21 +50,22 @@ export default function CombinedPage() {
         </>
       }
     >
-      <CombinedRankings />
+      <CombinedRankings searchParams={searchParams} />
     </Suspense>
   );
 }
 
-async function CombinedRankings() {
-  // Defer to request time so `next build` doesn't need a database; the cached
-  // query fills on the first request and is served for the next hour.
-  await connection();
-  const { season, rows } = await getCombinedRankings();
+async function CombinedRankings({ searchParams }: { searchParams: SearchParams }) {
+  // Awaiting searchParams defers this subtree to request time, so `next build`
+  // doesn't need a database; the cached query fills on the first request and
+  // is served for the next hour.
+  const requested = parseSeason((await searchParams).season);
+  const { season, seasons, rows } = await getCombinedRankings(requested);
 
   return (
     <>
-      <PageHeader {...header} season={season} />
-      <RankingTable rows={rows} columns={columns} />
+      <PageHeader {...header} season={season} seasons={seasons} />
+      <RankingTable rows={rows} columns={columns} rowKey={(r) => r.team} />
     </>
   );
 }

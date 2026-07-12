@@ -1,4 +1,4 @@
-type Column<T> = {
+export type Column<T> = {
   key: keyof T;
   label: string;
   align?: "left" | "right";
@@ -8,11 +8,15 @@ type Column<T> = {
 type Props<T> = {
   rows: T[];
   columns: Column<T>[];
+  rowKey: (row: T) => string | number;
+  empty?: React.ReactNode;
 };
 
-export default function RankingTable<T extends object>({ rows, columns }: Props<T>) {
+export default function RankingTable<T extends object>({ rows, columns, rowKey, empty }: Props<T>) {
   if (rows.length === 0) {
-    return <p className="text-zinc-500 text-sm py-8 text-center">No data available.</p>;
+    return (
+      <>{empty ?? <p className="text-zinc-500 text-sm py-8 text-center">No data available.</p>}</>
+    );
   }
 
   return (
@@ -33,9 +37,9 @@ export default function RankingTable<T extends object>({ rows, columns }: Props<
           </tr>
         </thead>
         <tbody>
-          {rows.map((row, i) => (
+          {rows.map((row) => (
             <tr
-              key={i}
+              key={rowKey(row)}
               className="border-b border-zinc-800/50 hover:bg-zinc-800/40 transition-colors last:border-0"
             >
               {columns.map((col) => (

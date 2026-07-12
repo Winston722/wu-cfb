@@ -1,20 +1,17 @@
+import type { Metadata } from "next";
 import { Suspense } from "react";
-import { connection } from "next/server";
-import { getUnderwoodRankings, type UnderwoodRow } from "@/lib/queries";
-import RankingTable from "@/components/RankingTable";
+import { getUnderwoodRankings, parseSeason, type UnderwoodRow } from "@/lib/queries";
+import RankingTable, { type Column } from "@/components/RankingTable";
 import PageHeader from "@/components/PageHeader";
 
-const n = (v: unknown) => Number(v);
+export const metadata: Metadata = { title: "Underwood Rankings" };
 
-const columns = [
-  { key: "rank"            as keyof UnderwoodRow, label: "#",           align: "right" as const },
-  { key: "team"            as keyof UnderwoodRow, label: "Team",        align: "left"  as const },
-  { key: "adjusted_rating" as keyof UnderwoodRow, label: "Adj. Rating", align: "right" as const,
-    render: (v: UnderwoodRow[keyof UnderwoodRow]) => n(v).toFixed(2) },
-  { key: "rating"          as keyof UnderwoodRow, label: "Raw Rating",  align: "right" as const,
-    render: (v: UnderwoodRow[keyof UnderwoodRow]) => n(v).toFixed(2) },
-  { key: "std_dev"         as keyof UnderwoodRow, label: "Std Dev",     align: "right" as const,
-    render: (v: UnderwoodRow[keyof UnderwoodRow]) => n(v).toFixed(2) },
+const columns: Column<UnderwoodRow>[] = [
+  { key: "rank",            label: "#",           align: "right" },
+  { key: "team",            label: "Team",        align: "left"  },
+  { key: "adjusted_rating", label: "Adj. Rating", align: "right", render: (v) => (v as number).toFixed(2) },
+  { key: "rating",          label: "Raw Rating",  align: "right", render: (v) => (v as number).toFixed(2) },
+  { key: "std_dev",         label: "Std Dev",     align: "right", render: (v) => (v as number).toFixed(2) },
 ];
 
 const header = {
@@ -23,7 +20,9 @@ const header = {
     "Weighted least-squares power ratings based on margin of victory, adjusted for home field advantage and recency. Adjusted rating is scaled to [−30, +30] across FBS teams.",
 };
 
-export default function UnderwoodPage() {
+type SearchParams = Promise<{ season?: string }>;
+
+export default function UnderwoodPage({ searchParams }: { searchParams: SearchParams }) {
   return (
     <Suspense
       fallback={
@@ -33,21 +32,22 @@ export default function UnderwoodPage() {
         </>
       }
     >
-      <UnderwoodRankings />
+      <UnderwoodRankings searchParams={searchParams} />
     </Suspense>
   );
 }
 
-async function UnderwoodRankings() {
-  // Defer to request time so `next build` doesn't need a database; the cached
-  // query fills on the first request and is served for the next hour.
-  await connection();
-  const { season, rows } = await getUnderwoodRankings();
+async function UnderwoodRankings({ searchParams }: { searchParams: SearchParams }) {
+  // Awaiting searchParams defers this subtree to request time, so `next build`
+  // doesn't need a database; the cached query fills on the first request and
+  // is served for the next hour.
+  const requested = parseSeason((await searchParams).season);
+  const { season, seasons, rows } = await getUnderwoodRankings(requested);
 
   return (
     <>
-      <PageHeader {...header} season={season} />
-      <RankingTable rows={rows} columns={columns} />
+      <PageHeader {...header} season={season} seasons={seasons} />
+      <RankingTable rows={rows} columns={columns} rowKey={(r) => r.team} />
     </>
   );
 }
